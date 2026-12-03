@@ -1,24 +1,45 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { deleteProduct, updateProduct } from "../../../services/Api.js";
 
+// Validates the selected product and moderation action before submission.
 const manageProductSchema = z.object({
   productId: z.string().min(1, "Select a product."),
   action: z.enum(["approve", "hide", "delete"], { error: "Select an action." }),
   reason: z.string().max(500, "Reason must be at most 500 characters."),
 });
 
-function ManageProduct({ products = [] }) {
+function ManageProduct({ products = [], onComplete, onError }) {
+  // React Hook Form validates the moderation fields and exposes field errors.
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({ resolver: zodResolver(manageProductSchema) });
-  const onSubmit = (event) => {
-    event.stopPropagation();
-    void handleSubmit((_data, submitEvent) => {
-      submitEvent?.target.dispatchEvent(new Event("validatedsubmit", { bubbles: true, cancelable: true }));
-    })(event);
+  const onSubmit = async (data, submitEvent) => {
+    submitEvent?.stopPropagation();
+    const product = products.find((item) => item.id === data.productId);
+    if (!product) {
+      onError(new Error("Choose a product to manage."));
+      return;
+    }
+    try {
+      if (data.action === "delete") {
+        await deleteProduct(product.id);
+      } else {
+        await updateProduct({
+          ...product,
+          status: data.action === "hide" ? "hidden" : "active",
+          moderationReason: data.reason,
+        });
+      }
+      reset();
+      onComplete({ type: "manage-product", product, action: data.action, reason: data.reason });
+    } catch (error) {
+      onError(error);
+    }
   };
 
   return (
@@ -27,7 +48,7 @@ function ManageProduct({ products = [] }) {
 
         <div className="reware-logo">RE-WEAR</div>
 
-        <form data-form-type="manage-product" noValidate onSubmit={onSubmit}>
+        <form data-form-type="manage-product" noValidate onSubmit={handleSubmit(onSubmit)}>
           <h1>Manage Product</h1>
 
           <label htmlFor="managed-product">Select Product</label>

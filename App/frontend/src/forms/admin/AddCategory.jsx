@@ -1,23 +1,36 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { addCategory } from "../../../services/Api.js";
 
+// Validates category names and descriptions before an admin submits them.
 const categorySchema = z.object({
   category: z.string().trim().min(2, "Enter at least 2 characters.").max(80, "Category name must be at most 80 characters."),
   description: z.string().max(500, "Description must be at most 500 characters."),
 });
 
-function AddCategory() {
+function AddCategory({ onComplete, onError }) {
+  // React Hook Form tracks field values, validation rules, and displayed errors.
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({ resolver: zodResolver(categorySchema) });
-  const onSubmit = (event) => {
-    event.stopPropagation();
-    void handleSubmit((_data, submitEvent) => {
-      submitEvent?.target.dispatchEvent(new Event("validatedsubmit", { bubbles: true, cancelable: true }));
-    })(event);
+  const onSubmit = async (data, submitEvent) => {
+    submitEvent?.stopPropagation();
+    const category = {
+      id: crypto.randomUUID(),
+      name: data.category,
+      description: data.description,
+    };
+    try {
+      await addCategory(category);
+      reset();
+      onComplete({ type: "add-category", category });
+    } catch (error) {
+      onError(error);
+    }
   };
 
   return (
@@ -26,7 +39,7 @@ function AddCategory() {
 
         <div className="reware-logo">RE-WEAR</div>
 
-        <form data-form-type="add-category" noValidate onSubmit={onSubmit}>
+        <form data-form-type="add-category" noValidate onSubmit={handleSubmit(onSubmit)}>
           <h1>Add Category</h1>
 
           <label htmlFor="category-name">Category Name</label>

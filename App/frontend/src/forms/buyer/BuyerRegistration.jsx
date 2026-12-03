@@ -1,8 +1,12 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { registerUser } from "../../../services/Api.js";
+import { useAuth } from "../../auth/AuthContext.jsx";
 
+// Accepts international-style phone numbers with 7 to 15 digits.
 const phonePattern = /^\+?(?:[0-9][\s().-]*){7,15}$/;
+// Defines the account details required to register a buyer.
 const buyerRegistrationSchema = z.object({
   name: z.string().trim().min(2, "Enter at least 2 characters.").max(80, "Name must be at most 80 characters."),
   email: z.string().trim().email("Enter a valid email address."),
@@ -10,17 +14,25 @@ const buyerRegistrationSchema = z.object({
   phone: z.string().regex(phonePattern, "Enter a valid phone number with 7 to 15 digits."),
 });
 
-function BuyerRegistration() {
+function BuyerRegistration({ onComplete, onError }) {
+  const { acceptSession } = useAuth();
+  // React Hook Form validates buyer details and maps Zod errors to fields.
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({ resolver: zodResolver(buyerRegistrationSchema) });
-  const onSubmit = (event) => {
-    event.stopPropagation();
-    void handleSubmit((_data, submitEvent) => {
-      submitEvent?.target.dispatchEvent(new Event("validatedsubmit", { bubbles: true, cancelable: true }));
-    })(event);
+  const onSubmit = async (data, submitEvent) => {
+    submitEvent?.stopPropagation();
+    try {
+      const session = await registerUser({ ...data, role: "buyer" });
+      acceptSession(session);
+      reset();
+      onComplete({ type: "buyer-registration" });
+    } catch (error) {
+      onError(error);
+    }
   };
 
   return (
@@ -29,7 +41,7 @@ function BuyerRegistration() {
 
         <div className="reware-logo">RE-WEAR</div>
 
-        <form data-form-type="buyer-registration" noValidate onSubmit={onSubmit}>
+        <form data-form-type="buyer-registration" noValidate onSubmit={handleSubmit(onSubmit)}>
           <h1>Buyer Registration</h1>
 
           <label htmlFor="buyer-name">Full Name</label>

@@ -1,23 +1,34 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { loginUser } from "../../../services/Api.js";
+import { useAuth } from "../../auth/AuthContext.jsx";
 
+// Requires a valid email and a non-empty password for seller login.
 const sellerLoginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address."),
   password: z.string().min(1, "Enter your password."),
 });
 
-function SellerLogin() {
+function SellerLogin({ onComplete, onError }) {
+  const { acceptSession } = useAuth();
+  // React Hook Form validates seller credentials and reports field errors.
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({ resolver: zodResolver(sellerLoginSchema) });
-  const onSubmit = (event) => {
-    event.stopPropagation();
-    void handleSubmit((_data, submitEvent) => {
-      submitEvent?.target.dispatchEvent(new Event("validatedsubmit", { bubbles: true, cancelable: true }));
-    })(event);
+  const onSubmit = async (data, submitEvent) => {
+    submitEvent?.stopPropagation();
+    try {
+      const session = await loginUser({ ...data, role: "seller" });
+      acceptSession(session);
+      reset();
+      onComplete({ type: "seller-login" });
+    } catch (error) {
+      onError(error);
+    }
   };
 
   return (
@@ -26,7 +37,7 @@ function SellerLogin() {
 
         <div className="reware-logo">RE-WEAR</div>
 
-        <form data-form-type="seller-login" noValidate onSubmit={onSubmit}>
+        <form data-form-type="seller-login" noValidate onSubmit={handleSubmit(onSubmit)}>
           <h1>Seller Login</h1>
 
           <label htmlFor="seller-login-email">Email</label>

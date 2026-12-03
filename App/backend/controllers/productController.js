@@ -3,7 +3,7 @@ import Product from "../models/product.js";
 
 export async function addProduct(req, res) {
   try {
-    const product = await Product.create(req.body);
+    const product = await Product.create({ ...req.body, sellerId: req.user.id });
     console.log(`Product saved to MongoDB: ${product.id}`);
     res.status(201).json({ message: "Product added successfully.", id: product.id });
   } catch (error) {
@@ -50,8 +50,16 @@ export async function updateProduct(req, res) {
   delete updates.id;
   delete updates._id;
   delete updates.__v;
+  delete updates.sellerId;
 
   try {
+    const existingProduct = await Product.findOne({ id: req.params.id });
+    if (!existingProduct) {
+      return res.status(404).json({ message: "Product not found." });
+    }
+    if (req.user.role !== "admin" && existingProduct.sellerId !== req.user.id) {
+      return res.status(403).json({ message: "You can only update your own products." });
+    }
     const product = await Product.findOneAndUpdate(
       { id: req.params.id },
       updates,
@@ -72,10 +80,14 @@ export async function updateProduct(req, res) {
 
 export async function deleteProduct(req, res) {
   try {
-    const product = await Product.findOneAndDelete({ id: req.params.id });
+    const product = await Product.findOne({ id: req.params.id });
     if (!product) {
       return res.status(404).json({ message: "Product not found." });
     }
+    if (req.user.role !== "admin" && product.sellerId !== req.user.id) {
+      return res.status(403).json({ message: "You can only delete your own products." });
+    }
+    await product.deleteOne();
     return res.json({ message: "Product deleted successfully." });
   } catch (error) {
     console.error("Could not delete product:", error.message);

@@ -1,8 +1,12 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { addOrder } from "../../../services/Api.js";
+import { useAuth } from "../../auth/AuthContext.jsx";
 
+// Accepts international-style phone numbers with 7 to 15 digits.
 const phonePattern = /^\+?(?:[0-9][\s().-]*){7,15}$/;
+// Defines the product, quantity, size, address, and phone details for an order.
 const purchaseSchema = z.object({
   productId: z.string().min(1, "Select a product."),
   size: z.enum(["Small", "Medium", "Large", "XL"], { error: "Select a size." }),
@@ -11,17 +15,49 @@ const purchaseSchema = z.object({
   phone: z.string().regex(phonePattern, "Enter a valid phone number with 7 to 15 digits."),
 });
 
-function PurchaseForm({ products = [] }) {
+function PurchaseForm({ products = [], onComplete, onError }) {
+  const { currentUser } = useAuth();
+  // React Hook Form validates order details and exposes field-specific errors.
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({ resolver: zodResolver(purchaseSchema) });
-  const onSubmit = (event) => {
-    event.stopPropagation();
-    void handleSubmit((_data, submitEvent) => {
-      submitEvent?.target.dispatchEvent(new Event("validatedsubmit", { bubbles: true, cancelable: true }));
-    })(event);
+  const onSubmit = async (data, submitEvent) => {
+    submitEvent?.stopPropagation();
+    const product = products.find((item) => item.id === data.productId);
+    if (!product || ["hidden", "removed", "draft"].includes(product.status)) {
+      onError(new Error("Choose an available product."));
+      return;
+    }
+    if (currentUser?.role !== "buyer") {
+      onError(new Error("Please sign in as a buyer to use this form."));
+      return;
+    }
+    try {
+      const quantity = Number(data.quantity);
+      const order = {
+        id: crypto.randomUUID(),
+        buyerId: currentUser.id,
+        buyerName: currentUser.name,
+        productId: product.id,
+        productName: product.name,
+        sellerId: product.sellerId,
+        price: Number(product.price) * quantity,
+        quantity,
+        size: data.size,
+        address: data.address.trim(),
+        phone: data.phone,
+        status: "pending",
+        createdAt: new Date().toISOString(),
+      };
+      await addOrder(order);
+      reset();
+      onComplete({ type: "purchase", order });
+    } catch (error) {
+      onError(error);
+    }
   };
 
   return (
@@ -30,7 +66,7 @@ function PurchaseForm({ products = [] }) {
 
         <div className="reware-logo">RE-WEAR</div>
 
-        <form data-form-type="purchase" noValidate onSubmit={onSubmit}>
+        <form data-form-type="purchase" noValidate onSubmit={handleSubmit(onSubmit)}>
           <h1>Purchase Item</h1>
 
           <label htmlFor="purchase-product">Product Name</label>

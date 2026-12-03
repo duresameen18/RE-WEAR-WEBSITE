@@ -1,23 +1,34 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { loginUser } from "../../../services/Api.js";
+import { useAuth } from "../../auth/AuthContext.jsx";
 
+// Requires a valid email and a non-empty password for administrator login.
 const adminLoginSchema = z.object({
   email: z.string().trim().email("Enter a valid email address."),
   password: z.string().min(1, "Enter your password."),
 });
 
-function AdminLogin() {
+function AdminLogin({ onComplete, onError }) {
+  const { acceptSession } = useAuth();
+  // React Hook Form handles administrator credential validation.
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({ resolver: zodResolver(adminLoginSchema) });
-  const onSubmit = (event) => {
-    event.stopPropagation();
-    void handleSubmit((_data, submitEvent) => {
-      submitEvent?.target.dispatchEvent(new Event("validatedsubmit", { bubbles: true, cancelable: true }));
-    })(event);
+  const onSubmit = async (data, submitEvent) => {
+    submitEvent?.stopPropagation();
+    try {
+      const session = await loginUser({ ...data, role: "admin" });
+      acceptSession(session);
+      reset();
+      onComplete({ type: "admin-login" });
+    } catch (error) {
+      onError(error);
+    }
   };
 
   return (
@@ -26,12 +37,7 @@ function AdminLogin() {
 
         <div className="reware-logo">RE-WEAR</div>
 
-        <p className="demo-admin-note">
-          Local demo: <strong>admin@rewear.local</strong> / <strong>RewearAdmin!2026</strong>.
-          This credential is not secure for a deployed website.
-        </p>
-
-        <form data-form-type="admin-login" noValidate onSubmit={onSubmit}>
+        <form data-form-type="admin-login" noValidate onSubmit={handleSubmit(onSubmit)}>
           <h1>Admin Login</h1>
 
           <label htmlFor="admin-email">Email</label>

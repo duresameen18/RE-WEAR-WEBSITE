@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from "react";
 
+// Provides a reusable image picker with validation and object-URL preview cleanup.
 function ImageUpload({
   label,
   name = "image",

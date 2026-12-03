@@ -73,15 +73,6 @@ export default function AuthPage({ admin = false }) {
           </div>
         )}
 
-        {/* Display the local-only demo admin credential and its security limitation. */}
-        {admin && (
-          <p className="demo-admin-note">
-            Local demo admin: <strong>admin@rewear.local</strong> / <strong>RewearAdmin!2026</strong>
-            <br />
-            This demo credential is not secure for a deployed website.
-          </p>
-        )}
-
         {/* Collect account details and display login/signup errors accessibly. */}
         <form className="auth-form" onSubmit={handleSubmit}>
           {mode === "signup" && !admin && (

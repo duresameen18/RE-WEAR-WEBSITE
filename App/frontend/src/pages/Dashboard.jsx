@@ -60,6 +60,7 @@ function useCollection(key, fallback = []) {
 // Shared dashboard header and layout for the signed-in stakeholder.
 function DashboardShell({ title, description, children }) {
   const { currentUser, logout } = useAuth();
+  const [logoutError, setLogoutError] = useState("");
 
   return (
     <main className="stakeholder-dashboard">
@@ -67,13 +68,21 @@ function DashboardShell({ title, description, children }) {
         <Link className="logo" to="/">RE-WEAR</Link>
         <div className="dashboard-account">
           <span>{currentUser.name}</span>
-          <button type="button" onClick={logout}>Log out</button>
+          <button
+            type="button"
+            onClick={() => logout().catch((error) =>
+              setLogoutError(error.message || "Could not sign out."),
+            )}
+          >
+            Log out
+          </button>
         </div>
       </header>
       <section className="dashboard-content">
         <p className="small-title">{currentUser.role.toUpperCase()} DASHBOARD</p>
         <h1>{title}</h1>
         <p className="dashboard-description">{description}</p>
+        {logoutError && <p className="form-error" role="alert">{logoutError}</p>}
         {children}
       </section>
     </main>
@@ -301,7 +310,7 @@ function BuyerDashboard() {
 // Seller tools for product listings and the status of sales and incoming orders.
 function SellerDashboard() {
   const { currentUser } = useAuth();
-  const [products, setProducts] = useState(readProducts);
+  const [products, setProducts] = useState([]);
   const [orders, saveOrders] = useCollection(STORAGE_KEYS.orders);
   const [categories] = useCollection(STORAGE_KEYS.categories, ["Western Formal", "Eastern Formal"]);
   const [editing, setEditing] = useState(null);
@@ -323,7 +332,7 @@ function SellerDashboard() {
           ...savedProducts,
         ];
         writeProducts(nextProducts);
-        setProducts(nextProducts);
+        setProducts(savedProducts);
       })
       .catch((error) => {
         if (!cancelled) {
@@ -406,11 +415,14 @@ function SellerDashboard() {
       } else {
         await addProduct(product);
       }
-      const nextProducts = wasEditing
+      const sellerProducts = wasEditing
         ? products.map((item) => item.id === product.id ? product : item)
         : [...products, product];
-      writeProducts(nextProducts);
-      setProducts(nextProducts);
+      writeProducts([
+        ...readProducts().filter((item) => item.sellerId !== currentUser.id),
+        ...sellerProducts,
+      ]);
+      setProducts(sellerProducts);
       setEditing(null);
       formElement.reset();
       setMessage({
@@ -429,9 +441,12 @@ function SellerDashboard() {
   async function removeProduct(productId) {
     try {
       await deleteProduct(productId);
-      const nextProducts = products.filter((product) => product.id !== productId);
-      writeProducts(nextProducts);
-      setProducts(nextProducts);
+      const sellerProducts = products.filter((product) => product.id !== productId);
+      writeProducts([
+        ...readProducts().filter((product) => product.sellerId !== currentUser.id),
+        ...sellerProducts,
+      ]);
+      setProducts(sellerProducts);
       setMessage({ type: "success", text: "Product deleted successfully." });
     } catch (error) {
       setMessage({

@@ -1,24 +1,44 @@
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
+import { deleteUser, updateUser } from "../../../services/Api.js";
 
+// Validates the selected account and administrator action.
 const manageUserSchema = z.object({
   userId: z.string().min(1, "Select a user."),
   action: z.enum(["activate", "deactivate", "delete"], { error: "Select an action." }),
   reason: z.string().max(500, "Reason must be at most 500 characters."),
 });
 
-function ManageUser({ users = [] }) {
+function ManageUser({ users = [], onComplete, onError }) {
+  // React Hook Form manages validation and exposes errors for this moderation form.
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({ resolver: zodResolver(manageUserSchema) });
-  const onSubmit = (event) => {
-    event.stopPropagation();
-    void handleSubmit((_data, submitEvent) => {
-      submitEvent?.target.dispatchEvent(new Event("validatedsubmit", { bubbles: true, cancelable: true }));
-    })(event);
+  const onSubmit = async (data, submitEvent) => {
+    submitEvent?.stopPropagation();
+    const user = users.find((item) => item.id === data.userId && item.role !== "admin");
+    if (!user) {
+      onError(new Error("Choose a user to manage."));
+      return;
+    }
+    try {
+      if (data.action === "delete") {
+        await deleteUser(user.id);
+      } else {
+        await updateUser(user.id, {
+          status: data.action === "activate" ? "active" : "inactive",
+          moderationReason: data.reason,
+        });
+      }
+      reset();
+      onComplete({ type: "manage-user", user, action: data.action, reason: data.reason });
+    } catch (error) {
+      onError(error);
+    }
   };
 
   return (
@@ -27,7 +47,7 @@ function ManageUser({ users = [] }) {
 
         <div className="reware-logo">RE-WEAR</div>
 
-        <form data-form-type="manage-user" noValidate onSubmit={onSubmit}>
+        <form data-form-type="manage-user" noValidate onSubmit={handleSubmit(onSubmit)}>
           <h1>Manage User</h1>
 
           <label htmlFor="managed-user">Select User</label>

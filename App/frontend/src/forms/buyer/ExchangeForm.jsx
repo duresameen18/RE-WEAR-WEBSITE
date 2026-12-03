@@ -2,7 +2,24 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import ImageUpload from "../../components/ImageUpload.jsx";
+import { addExchange } from "../../../services/Api.js";
+import { useAuth } from "../../auth/AuthContext.jsx";
 
+function readImageDataUrl(file) {
+  if (!file?.size) return Promise.reject(new Error("Choose an image file."));
+  if (file.size > 1024 * 1024) {
+    return Promise.reject(new Error("Choose an image smaller than 1 MB."));
+  }
+
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("The selected image could not be read."));
+    reader.readAsDataURL(file);
+  });
+}
+
+// Defines the offered item, requested item, size, photo, and exchange description.
 const exchangeSchema = z.object({
   offeredItem: z.string().trim().min(2, "Enter at least 2 characters.").max(100, "Item name must be at most 100 characters."),
   image: z.any().refine((files) => files && files.length > 0, "Choose a photo of your item."),
@@ -11,17 +28,40 @@ const exchangeSchema = z.object({
   description: z.string().trim().min(10, "Description must be at least 10 characters.").max(1000, "Description must be at most 1000 characters."),
 });
 
-function ExchangeForm() {
+function ExchangeForm({ onComplete, onError }) {
+  const { currentUser } = useAuth();
+  // React Hook Form validates exchange details and the uploaded image field.
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors },
   } = useForm({ resolver: zodResolver(exchangeSchema) });
-  const onSubmit = (event) => {
-    event.stopPropagation();
-    void handleSubmit((_data, submitEvent) => {
-      submitEvent?.target.dispatchEvent(new Event("validatedsubmit", { bubbles: true, cancelable: true }));
-    })(event);
+  const onSubmit = async (data, submitEvent) => {
+    submitEvent?.stopPropagation();
+    if (currentUser?.role !== "buyer") {
+      onError(new Error("Please sign in as a buyer to use this form."));
+      return;
+    }
+    try {
+      const exchange = {
+        id: crypto.randomUUID(),
+        buyerId: currentUser.id,
+        buyerName: currentUser.name,
+        offeredItem: data.offeredItem.trim(),
+        requestedItem: data.requestedItem.trim(),
+        offeredImage: await readImageDataUrl(data.image[0]),
+        size: data.size,
+        description: data.description.trim(),
+        status: "pending",
+        createdAt: new Date().toISOString(),
+      };
+      await addExchange(exchange);
+      reset();
+      onComplete({ type: "exchange", exchange });
+    } catch (error) {
+      onError(error);
+    }
   };
 
   return (
@@ -30,7 +70,7 @@ function ExchangeForm() {
 
         <div className="reware-logo">RE-WEAR</div>
 
-        <form data-form-type="exchange" encType="multipart/form-data" noValidate onSubmit={onSubmit}>
+        <form data-form-type="exchange" encType="multipart/form-data" noValidate onSubmit={handleSubmit(onSubmit)}>
           <h1>Exchange / Swap</h1>
 
           <label htmlFor="exchange-offered-item">Your Item</label>

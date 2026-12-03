@@ -119,22 +119,24 @@ function LandingPage() {
   const validatedFormContainerRef = useRef(null);
   const { currentUser, logout, login, signUp, ready } = useAuth();
   const selectedForm = formId ? {
-    "buyer-registration": <BuyerRegistration />,
-    "buyer-login": <BuyerLogin />,
-    purchase: <PurchaseForm products={products} />,
-    exchange: <ExchangeForm />,
-    "seller-registration": <SellerRegistration />,
-    "seller-login": <SellerLogin />,
-    "add-product": <AddProduct categories={productCategories} />,
+    "buyer-registration": <BuyerRegistration onComplete={handleFormComplete} onError={handleFormError} />,
+    "buyer-login": <BuyerLogin onComplete={handleFormComplete} onError={handleFormError} />,
+    purchase: <PurchaseForm products={products} onComplete={handleFormComplete} onError={handleFormError} />,
+    exchange: <ExchangeForm onComplete={handleFormComplete} onError={handleFormError} />,
+    "seller-registration": <SellerRegistration onComplete={handleFormComplete} onError={handleFormError} />,
+    "seller-login": <SellerLogin onComplete={handleFormComplete} onError={handleFormError} />,
+    "add-product": <AddProduct categories={productCategories} onComplete={handleFormComplete} onError={handleFormError} />,
     "edit-product": (
       <EditProduct
         products={products.filter((product) => product.sellerId === currentUser?.id)}
+        onComplete={handleFormComplete}
+        onError={handleFormError}
       />
     ),
-    "admin-login": <AdminLogin />,
-    "add-category": <AddCategory />,
-    "manage-product": <ManageProduct products={currentUser?.role === "admin" ? products : []} />,
-    "manage-user": <ManageUser users={currentUser?.role === "admin" ? users : []} />,
+    "admin-login": <AdminLogin onComplete={handleFormComplete} onError={handleFormError} />,
+    "add-category": <AddCategory onComplete={handleFormComplete} onError={handleFormError} />,
+    "manage-product": <ManageProduct products={currentUser?.role === "admin" ? products : []} onComplete={handleFormComplete} onError={handleFormError} />,
+    "manage-user": <ManageUser users={currentUser?.role === "admin" ? users : []} onComplete={handleFormComplete} onError={handleFormError} />,
   }[formId] : null;
 
   // Persist cart changes so they are available after navigation or a page refresh.
@@ -323,6 +325,113 @@ function LandingPage() {
     setProducts(nextProducts);
   }
 
+  function handleFormError(error) {
+    setFormNotice({
+      type: "error",
+      text: error instanceof Error ? error.message : "The form could not be submitted.",
+    });
+  }
+
+  function handleFormComplete(result) {
+    setFormNotice(null);
+    switch (result.type) {
+      case "admin-login":
+        setFormNotice({ type: "success", text: "Admin signed in successfully." });
+        break;
+      case "buyer-login":
+        setUsers(readStored(STORAGE_KEYS.users, []));
+        setFormNotice({ type: "success", text: "Buyer signed in successfully." });
+        break;
+      case "seller-login":
+        setUsers(readStored(STORAGE_KEYS.users, []));
+        setFormNotice({ type: "success", text: "Seller signed in successfully." });
+        break;
+      case "buyer-registration":
+        setUsers(readStored(STORAGE_KEYS.users, []));
+        setFormNotice({ type: "success", text: "Buyer account created and signed in." });
+        break;
+      case "seller-registration":
+        setUsers(readStored(STORAGE_KEYS.users, []));
+        setFormNotice({ type: "success", text: "Seller account created and signed in." });
+        break;
+      case "purchase": {
+        const orders = readStored(STORAGE_KEYS.orders, []);
+        writeStored(STORAGE_KEYS.orders, [...orders, result.order]);
+        setFormNotice({ type: "success", text: "Your order was placed successfully." });
+        break;
+      }
+      case "exchange": {
+        const exchanges = readStored(STORAGE_KEYS.exchanges, []);
+        writeStored(STORAGE_KEYS.exchanges, [...exchanges, result.exchange]);
+        setFormNotice({ type: "success", text: "Your exchange request was submitted." });
+        break;
+      }
+      case "add-product":
+        saveProducts([...products, result.product]);
+        setFormNotice({ type: "success", text: "Your product is now listed." });
+        break;
+      case "edit-product":
+        saveProducts(products.map((item) => item.id === result.product.id ? result.product : item));
+        setFormNotice({ type: "success", text: "Your product was updated." });
+        break;
+      case "add-category": {
+        const descriptions = readStored(STORAGE_KEYS.categoryDescriptions, {});
+        writeStored(STORAGE_KEYS.categoryDescriptions, {
+          ...descriptions,
+          [result.category.name]: result.category.description,
+        });
+        const nextCategories = [...productCategories, result.category.name];
+        writeStored(STORAGE_KEYS.categories, nextCategories);
+        setProductCategories(nextCategories);
+        setFormNotice({ type: "success", text: `Category "${result.category.name}" was added.` });
+        break;
+      }
+      case "manage-product": {
+        const { product, action } = result;
+        if (action === "delete") {
+          saveProducts(products.filter((item) => item.id !== product.id));
+        } else {
+          const updatedProduct = {
+            ...product,
+            status: action === "hide" ? "hidden" : "active",
+            moderationReason: result.reason,
+          };
+          saveProducts(products.map((item) => item.id === product.id ? updatedProduct : item));
+        }
+        const actionLabel = { approve: "approved", hide: "hidden", delete: "deleted" }[action];
+        setFormNotice({ type: "success", text: `Product "${product.name}" was ${actionLabel}.` });
+        break;
+      }
+      case "manage-user": {
+        const { user, action, reason } = result;
+        const nextUsers = action === "delete"
+          ? users.filter((item) => item.id !== user.id)
+          : users.map((item) => item.id === user.id ? {
+            ...item,
+            status: action === "activate" ? "active" : "inactive",
+            moderationReason: reason,
+          } : item);
+        const localUsers = readStored(STORAGE_KEYS.users, []);
+        const nextLocalUsers = action === "delete"
+          ? localUsers.filter((item) => item.id !== user.id)
+          : localUsers.map((item) => item.id === user.id
+            ? {
+              ...item,
+              status: action === "activate" ? "active" : "inactive",
+              moderationReason: reason,
+            }
+            : item);
+        writeStored(STORAGE_KEYS.users, nextLocalUsers);
+        setUsers(nextUsers);
+        const actionLabel = { activate: "activated", deactivate: "deactivated", delete: "deleted" }[action];
+        setFormNotice({ type: "success", text: `User "${user.name}" was ${actionLabel}.` });
+        break;
+      }
+      default:
+        handleFormError(new Error("This form is not supported."));
+    }
+  }
+
   // Handle all twelve legacy form components from one landing-page submit boundary.
   async function handleLandingFormSubmit(event) {
     const form = event.target;
@@ -353,7 +462,7 @@ function LandingPage() {
       switch (form.dataset.formType) {
         case "admin-login":
           await login({ email: value("email"), password, role: "admin" });
-          setUsers(readStored(STORAGE_KEYS.users, []));
+          setUsers(await getUsers());
           setFormNotice({ type: "success", text: "Admin signed in successfully." });
           break;
         case "buyer-login":
@@ -672,7 +781,14 @@ function LandingPage() {
           {currentUser ? (
             <>
               <Link className="nav-account-link" to={`/${currentUser.role}/dashboard`}>Dashboard</Link>
-              <button className="nav-account-link" onClick={logout}>Log out</button>
+              <button
+                className="nav-account-link"
+                onClick={() => logout().catch((error) =>
+                  setFormNotice({ type: "error", text: error.message || "Could not sign out." }),
+                )}
+              >
+                Log out
+              </button>
             </>
           ) : (
             <Link className="nav-account-link" to="/auth">Log in / Sign up</Link>
